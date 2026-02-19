@@ -1,0 +1,268 @@
+---
+title: "educational-marginalization-india_plot"
+author: "Guofeng_Qi"
+format: html
+editor: visual
+---
+
+## 
+
+```{r}
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(forcats)
+library(stringr)
+library(tidyr)
+
+#  Load 
+file_path <- "D:/python_clean_EDUC_india/india_wide_for_plots.csv"
+df <- read_csv(file_path, show_col_types = FALSE)
+
+# ---------- Fix 1: smart percent conversion ----------
+smart_percent <- function(x) {
+  x <- as.numeric(x)
+  # If most values are in [0, 1.5], treat as proportion and convert to %
+  if (median(x, na.rm = TRUE) <= 1.5) x <- x * 100
+  x
+}
+
+rate_cols <- c(
+  "edu0_prim_m","eduout_prim_m","eduout_lowsec_m",
+  "trans_prim_m","comp_lowsec_v2_m","trans_lowsec_m",
+  "comp_upsec_v2_m","literacy_1524_m"
+)
+
+df <- df |>
+  mutate(across(all_of(rate_cols), smart_percent))
+
+# ---------- Fix 2: factor ordering ----------
+wealth_levels <- c("Quintile 1","Quintile 2","Quintile 3","Quintile 4","Quintile 5")
+df <- df |>
+  mutate(
+    wealth = if ("wealth" %in% names(df)) factor(wealth, levels = wealth_levels, ordered = TRUE) else wealth,
+    sex = if ("sex" %in% names(df)) factor(sex, levels = c("Male","Female")) else sex,
+    location = if ("location" %in% names(df)) factor(location, levels = c("Urban","Rural")) else location
+  )
+
+# ---------- Helper: top regions by sample size ----------
+top_regions <- function(data, value_col, n_col, top_n = 10) {
+  regs <- data |>
+    filter(!is.na(region), !is.na(.data[[value_col]]), !is.na(.data[[n_col]])) |>
+    group_by(region) |>
+    summarise(n_sum = sum(.data[[n_col]], na.rm = TRUE), .groups = "drop") |>
+    arrange(desc(n_sum)) |>
+    slice_head(n = top_n) |>
+    pull(region)
+
+  data |> filter(region %in% regs)
+}
+
+# ---------- Theme: rotate x labels + smaller strips ----------
+theme_report <- function() {
+  theme_minimal(base_size = 12) +
+    theme(
+      plot.title = element_text(face = "bold", size = 14),
+      panel.grid.minor = element_blank(),
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      strip.text = element_text(size = 10),
+      legend.position = "right"
+    )
+}
+
+wmean <- function(x, w) {
+  x <- as.numeric(x); w <- as.numeric(w)
+  ok <- !is.na(x) & !is.na(w) & w > 0
+  if (!any(ok)) return(NA_real_)
+  sum(x[ok] * w[ok]) / sum(w[ok])
+}
+```
+
+```{r}
+# =======================
+# FIG 1
+# =======================
+p1 <- df |>
+  filter(category == "Location & Sex & Wealth") |>
+  filter(!is.na(wealth), !is.na(sex), !is.na(location), !is.na(edu0_prim_m)) |>
+  ggplot(aes(x = wealth, y = edu0_prim_m, fill = sex)) +
+  geom_col(position = position_dodge(width = 0.8)) +
+  facet_wrap(~ location, ncol = 2) +
+  coord_cartesian(ylim = c(0, 100)) +
+  labs(
+    title = "Fig 1. India: Never been to school (primary-age) by wealth and sex",
+    x = "Wealth quintile", y = "Never been to school (%)", fill = "Sex"
+  ) +
+  theme_report()
+
+# =======================
+# FIG 2
+# =======================
+# Fig2 data: eduout_prim_m weighted by eduout_prim_no
+fig2_df <- df |>
+  filter(category == "Location & Wealth") |>
+  filter(!is.na(wealth), !is.na(location), !is.na(eduout_prim_m)) |>
+  group_by(location, wealth) |>
+  summarise(
+    eduout_prim_m = wmean(eduout_prim_m, eduout_prim_no),
+    .groups = "drop"
+  )
+
+p2 <- fig2_df |>
+  ggplot(aes(x = wealth, y = eduout_prim_m, group = location, color = location)) +
+  geom_point(size = 2) +
+  geom_line() +
+  coord_cartesian(ylim = c(0, 100)) +
+  labs(
+    title = "Fig 2. India: Out-of-school children (primary age) by wealth and location",
+    x = "Wealth quintile", y = "Out-of-school children (%)", color = "Location"
+  ) +
+  theme_report()
+
+# =======================
+# FIG 3
+# =======================
+p3 <- df |>
+  filter(category == "Location & Sex & Wealth") |>
+  filter(!is.na(wealth), !is.na(sex), !is.na(location), !is.na(eduout_lowsec_m)) |>
+  ggplot(aes(x = wealth, y = eduout_lowsec_m, fill = sex)) +
+  geom_col(position = position_dodge(width = 0.8)) +
+  facet_wrap(~ location, ncol = 2) +
+  coord_cartesian(ylim = c(0, 100)) +
+  labs(
+    title = "Fig 3. India: Out-of-school adolescents (lower secondary age) by wealth and sex",
+    x = "Wealth quintile", y = "Out-of-school adolescents (%)", fill = "Sex"
+  ) +
+  theme_report()
+
+# =======================
+# FIG 4
+# =======================
+# Fig4 data: trans_prim_m weighted by trans_prim_no
+fig4_df <- df |>
+  filter(category == "Location & Wealth") |>
+  filter(!is.na(wealth), !is.na(location), !is.na(trans_prim_m)) |>
+  group_by(location, wealth) |>
+  summarise(
+    trans_prim_m = wmean(trans_prim_m, trans_prim_no),
+    .groups = "drop"
+  )
+
+p4 <- fig4_df |>
+  ggplot(aes(x = wealth, y = trans_prim_m, group = location, color = location)) +
+  geom_point(size = 2) +
+  geom_line() +
+  coord_cartesian(ylim = c(0, 100)) +
+  labs(
+    title = "Fig 4. India: Transition to lower secondary by wealth and location",
+    x = "Wealth quintile", y = "Transition to lower secondary (%)", color = "Location"
+  ) +
+  theme_report()
+
+# =======================
+# FIG 5 (Region facets: hide x-axis text for readability)
+# =======================
+fig5_df <- df |>
+  filter(category == "Region & Wealth") |>
+  filter(!is.na(region), !is.na(wealth), !is.na(comp_lowsec_v2_m)) |>
+  group_by(region, wealth) |>
+  summarise(
+    comp_lowsec_v2_m = wmean(comp_lowsec_v2_m, comp_lowsec_v2_no),
+    .groups = "drop"
+  )
+
+fig5_df <- fig5_df |>
+  mutate(comp_lowsec_v2_m = pmin(pmax(comp_lowsec_v2_m, 0), 100))
+
+p5 <- fig5_df |>
+  ggplot(aes(x = wealth, y = comp_lowsec_v2_m)) +
+  geom_col() +
+  facet_wrap(~ region, ncol = 4) +
+  coord_cartesian(ylim = c(0, 100)) +
+  labs(
+    title = "Fig 5. India: Lower secondary completion by wealth",
+    x = NULL, y = "Lower secondary completion (%)"
+  ) +
+  theme_report() +
+  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+
+# =======================
+# FIG 6 (Region facets + sex; also hide x text)
+# =======================
+plot6_df <- df |>
+  filter(category == "Region & Sex & Wealth") |>
+  filter(!is.na(region), !is.na(wealth), !is.na(sex), !is.na(trans_lowsec_m)) |>
+  top_regions(value_col = "trans_lowsec_m", n_col = "trans_lowsec_no", top_n = 10)
+
+p6 <- plot6_df |>
+  ggplot(aes(x = wealth, y = trans_lowsec_m, fill = sex)) +
+  geom_col(position = position_dodge(width = 0.8)) +
+  facet_wrap(~ region, ncol = 4) +
+  coord_cartesian(ylim = c(0, 100)) +
+  labs(
+    title = "Fig 6. India: Transition to upper secondary by wealth and sex (Top 10 regions)",
+    x = NULL, y = "Transition to upper secondary (%)", fill = "Sex"
+  ) +
+  theme_report() +
+  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+
+# =======================
+# FIG 7 Heatmap (safe: y is 0–100)
+# =======================
+plot7_df <- df |>
+  filter(category == "Region & Wealth") |>
+  filter(!is.na(region), !is.na(wealth), !is.na(comp_upsec_v2_m)) |>
+  top_regions(value_col = "comp_upsec_v2_m", n_col = "comp_upsec_v2_no", top_n = 15) |>
+  mutate(region = fct_reorder(region, comp_upsec_v2_m, .fun = median, na.rm = TRUE))
+
+p7 <- plot7_df |>
+  ggplot(aes(x = wealth, y = region, fill = comp_upsec_v2_m)) +
+  geom_tile() +
+  coord_cartesian(ylim = NULL) +
+  labs(
+    title = "Fig 7. India: Upper secondary completion by wealth and region (Top 15 regions)",
+    x = "Wealth quintile", y = "Region", fill = "Completion (%)"
+  ) +
+  theme_report()
+
+# =======================
+# FIG 8 (Religion facets: rotate x labels + keep y 0–100)
+# =======================
+p8 <- df |>
+  filter(category == "Religion & Sex & Wealth") |>
+  filter(!is.na(religion), !is.na(wealth), !is.na(sex), !is.na(literacy_1524_m)) |>
+  ggplot(aes(x = wealth, y = literacy_1524_m, group = sex, color = sex)) +
+  geom_point(size = 2) +
+  geom_line() +
+  facet_wrap(~ religion, ncol = 3) +
+  coord_cartesian(ylim = c(0, 100)) +
+  labs(
+    title = "Fig 8. India: Youth literacy (15–24) by wealth and sex, faceted by religion",
+    x = "Wealth quintile", y = "Youth literacy (%)", color = "Sex"
+  ) +
+  theme_report()
+```
+
+```{r}
+dir.create("figures", showWarnings = FALSE)
+
+ggsave("figures/fig1.png", p1, width = 10, height = 6, dpi = 300)
+ggsave("figures/fig2.png", p2, width = 9, height = 5, dpi = 300)
+ggsave("figures/fig3.png", p3, width = 10, height = 6, dpi = 300)
+ggsave("figures/fig4.png", p4, width = 9, height = 5, dpi = 300)
+ggsave("figures/fig5.png", p5, width = 13, height = 8, dpi = 300)
+ggsave("figures/fig6.png", p6, width = 13, height = 8, dpi = 300)
+ggsave("figures/fig7.png", p7, width = 10, height = 7, dpi = 300)
+ggsave("figures/fig8.png", p8, width = 13, height = 8, dpi = 300)
+```
+
+```{r}
+p1
+p2
+p3
+p4
+p5
+p6
+p7
+p8
+```
